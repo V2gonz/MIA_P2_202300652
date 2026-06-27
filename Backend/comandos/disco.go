@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
+	"bufio"
+	"path/filepath"
 
-	"proyecto1/reportes" 
+	"proyecto1/Backend/estructuras"
+
 )
 
 
@@ -46,11 +48,12 @@ func Mkdisk(size int32, fit string, unit string, path string) error {
 		fitByte = 'F'
 	}
 
-	// Creacion de directorios si no existen
+
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, os.ModePerm); err != nil {
 		return fmt.Errorf("error al crear las carpetas de la ruta: %v", err)
 	}
+	
 
 	// Creacion archivo binario (.mia) 
 	file, err := os.Create(path)
@@ -95,7 +98,7 @@ func Mkdisk(size int32, fit string, unit string, path string) error {
 		nuevoMBR.Mbr_partitions[i].Part_s = 0
 	}
 
-	// 8. Escribir el MBR al inicio del archivo (byte 0)
+	
 	_, err = file.Seek(0, 0)
 	if err != nil {
 		return fmt.Errorf("error al posicionarse al inicio del archivo: %v", err)
@@ -119,30 +122,35 @@ func Mkdisk(size int32, fit string, unit string, path string) error {
 
 
 func Rmdisk(path string) error {
-	// Validar existencia del archivo
+	if path == "" {
+		return fmt.Errorf("error: el parámetro -path es obligatorio para el comando RMDISK")
+	}
+
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return fmt.Errorf("error: el archivo de disco en la ruta '%s' no existe", path)
+		return fmt.Errorf("error: el disco en la ruta '%s' no existe", path)
 	}
 
-	// COnfirmacion  
-	fmt.Printf("¿Está seguro de que desea eliminar el disco en '%s'? [S/N]: ", path)
-	var respuesta string
-	_, err := fmt.Scanln(&respuesta)
+	
+	fmt.Printf("¿Seguro de que desea eliminar el disco en '%s'? [S/N]: ", path)
+	
+	scanner := bufio.NewScanner(os.Stdin)
+	if !scanner.Scan() {
+		return fmt.Errorf("Error al leer la respuesta en la terminal")
+	}
+	
+	respuesta := strings.TrimSpace(strings.ToLower(scanner.Text()))
+
+	if respuesta != "s" {
+		fmt.Println("Operación cancelada. El disco no fue eliminado.")
+		return nil
+	}
+
+	
+	err := os.Remove(path)
 	if err != nil {
-		return fmt.Errorf("error al leer la respuesta: %v", err)
+		return fmt.Errorf("Error al intentar eliminar el archivo de disco: %v", err)
 	}
 
-	respuesta = strings.TrimSpace(strings.ToUpper(respuesta))
-
-	if respuesta == "S" || respuesta == "SI" {
-		err := os.Remove(path)
-		if err != nil {
-			return fmt.Errorf("error al eliminar el archivo de disco: %v", err)
-		}
-		fmt.Println("¡Disco eliminado exitosamente!")
-	} else {
-		fmt.Println("Operación de eliminación cancelada.")
-	}
-
+	fmt.Printf("Disco en '%s' eliminado exitosamente del sistema :) \n", path)
 	return nil
 }

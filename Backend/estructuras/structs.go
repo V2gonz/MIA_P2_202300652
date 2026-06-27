@@ -22,6 +22,7 @@ type MBR struct {
 
 // EBR (Extended Boot Record) 
 type EBR struct {
+	Part_status byte
 	Part_mount byte      
 	Part_fit   byte     // B, F o W
 	Part_start int32     
@@ -49,6 +50,7 @@ type Superblock struct {
 	S_inode_start       int32 // Byte de inicio de la tabla de inodos
 	S_block_start       int32 // Byte de inicio de la tabla de bloques
 }
+
 
 // Inode 
 type Inode struct {
@@ -82,4 +84,12 @@ type FileBlock struct {
 
 type PointerBlock struct {
 	B_pointers [16]int32  
+}
+
+type Session struct {
+	Activa      bool
+	Usuario     string
+	IdParticion string
+	Uid         int32
+	Gid         int32
 }

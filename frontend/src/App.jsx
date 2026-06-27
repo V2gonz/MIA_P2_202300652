@@ -1,122 +1,54 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import heroImg from './assets/hero.png'
-import './App.css'
+import React, { useState } from 'react';
+import Login from './components/Login';
+import Discos from './components/Discos';
+import Particiones from './components/Particiones';
+import Explorador from './components/Explorador';
+import Reportes from './components/Reportes';
 
 function App() {
-  const [count, setCount] = useState(0)
+  // Estado para controlar qué ventana estás probando/viendo
+  const [vistaActual, setVistaActual] = useState('login');
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <div style={{ backgroundColor: '#121212', minHeight: '100vh', color: '#fff', fontFamily: 'sans-serif' }}>
+      
+      {/* 🧭 BARRA DE NAVEGACIÓN TEMPORAL PARA PRUEBAS */}
+      <nav style={{ 
+        display: 'flex', 
+        gap: '10px', 
+        padding: '10px 20px', 
+        backgroundColor: '#1e1e1e', 
+        borderBottom: '1px solid #333' 
+      }}>
+        <button onClick={() => setVistaActual('login')} style={btnTab(vistaActual === 'login')}>1. Login</button>
+        <button onClick={() => setVistaActual('discos')} style={btnTab(vistaActual === 'discos')}>2. Discos</button>
+        <button onClick={() => setVistaActual('particiones')} style={btnTab(vistaActual === 'particiones')}>3. Particiones</button>
+        <button onClick={() => setVistaActual('explorador')} style={btnTab(vistaActual === 'explorador')}>4. Explorador</button>
+        <button onClick={() => setVistaActual('reportes')} style={btnTab(vistaActual === 'reportes')}>5. Reportes</button>
+      </nav>
 
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+      {/* 📺 CONTENEDOR DINÁMICO DE VISTAS */}
+      <div style={{ padding: '30px' }}>
+        {vistaActual === 'login' && <Login />}
+        {vistaActual === 'discos' && <Discos />}
+        {vistaActual === 'particiones' && <Particiones />}
+        {vistaActual === 'explorador' && <Explorador />}
+        {vistaActual === 'reportes' && <Reportes />}
+      </div>
+    </div>
+  );
 }
 
-export default App
+// Estilos rápidos para los botones de pestañas
+const btnTab = (activo) => ({
+  padding: '8px 16px',
+  backgroundColor: activo ? '#fc9867' : '#2d2d2d',
+  color: activo ? '#000' : '#fff',
+  border: 'none',
+  borderRadius: '4px',
+  cursor: 'pointer',
+  fontWeight: 'bold',
+  transition: '0.2s'
+});
+
+export default App;

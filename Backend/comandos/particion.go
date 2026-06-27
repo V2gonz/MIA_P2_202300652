@@ -1,246 +1,191 @@
 package comandos
 
 import (
-	"bytes"
 	"encoding/binary"
 	"fmt"
 	"os"
-	"sort"
 	"strings"
 
-	"proyecto1/reportes"  
+	"proyecto1/Backend/estructuras"
 )
 
-// Estructura auxiliar para manejar los espacios libres (gaps) entre particiones
+
 type Gap struct {
 	Start int32
 	End   int32
 	Size  int32
 }
 
-func Fdisk(size int32, unit string, path string, partType string, fit string, name string) error {
-	if size <= 0 {
-		return fmt.Errorf("error: el tamaño (-size) debe ser mayor a 0")
-	}
-	if name == "" {
-		return fmt.Errorf("error: el nombre (-name) es obligatorio")
-	}
+func Fdisk(size int32, path string, name string, unit string, partitionType string, fit string) error {
 
-	// K
+	if size <= 0 || path == "" || name == "" {
+		return fmt.Errorf("error: parámetros obligatorios inválidos en FDISK")
+	}
+	partitionType = strings.ToUpper(partitionType)
 	unit = strings.ToUpper(unit)
-	if unit == "" {
-		unit = "K"
-	}
-	var sizeInBytes int32
-	switch unit {
-	case "B":
-		sizeInBytes = size
-	case "K":
-		sizeInBytes = size * 1024
-	case "M":
-		sizeInBytes = size * 1024 * 1024
-	default:
-		return fmt.Errorf("error: unidad (-unit) no válida. Use B, K o M")
-	}
-
-	// P
-	partType = strings.ToUpper(partType)
-	if partType == "" {
-		partType = "P"
-	}
-	if partType != "P" && partType != "E" && partType != "L" {
-		return fmt.Errorf("error: tipo de partición (-type) no válido. Use P, E o L")
-	}
-
-	// WF
 	fit = strings.ToUpper(fit)
-	if fit == "" {
-		fit = "WF"
-	}
-	if fit != "BF" && fit != "FF" && fit != "WF" {
-		return fmt.Errorf("error: ajuste (-fit) no válido. Use BF, FF o WF")
+
+	
+	var sizeInBytes int32 = size
+	if unit == "K" {
+		sizeInBytes = size * 1024
+	} else if unit == "M" {
+		sizeInBytes = size * 1024 * 1024
 	}
 
-	// Lectura/escritura 
+	
 	file, err := os.OpenFile(path, os.O_RDWR, 0644)
 	if err != nil {
-		return fmt.Errorf("error: el disco en '%s' no existe o no se puede abrir", path)
+		return fmt.Errorf("error al abrir el disco: %v", err)
 	}
 	defer file.Close()
 
-	// Leer MBR  
+	// Leer el MBR
 	var mbr estructuras.MBR
-	mbrSize := int32(binary.Size(mbr))
-	
 	file.Seek(0, 0)
-	mbrBytes := make([]byte, mbrSize)
-	if _, err := file.Read(mbrBytes); err != nil {
-		return fmt.Errorf("error al leer el MBR: %v", err)
-	}
+	binary.Read(file, binary.BigEndian, &mbr)
 
-	buffer := bytes.NewBuffer(mbrBytes)
-	if err := binary.Read(buffer, binary.BigEndian, &mbr); err != nil {
-		return fmt.Errorf("error al deserializar el MBR: %v", err)
-	}
-
-	// Validaciones restricciones
-	countParticiones := 0
-	hasExtended := false
-	var nameBytes [16]byte
-	copy(nameBytes[:], []byte(name))
-
-	for _, p := range mbr.Mbr_partitions {
-		if p.Part_status != '0' {  
-			countParticiones++
-			if p.Part_type == 'E' {
-				hasExtended = true
-			}
-			
-			if p.Part_name == nameBytes {
-				return fmt.Errorf("error: ya existe una partición con el nombre '%s' en este disco", name)
-			}
+	for _, part := range mbr.Mbr_partitions {
+		partName := strings.TrimRight(string(part.Part_name[:]), "\x00")
+		if part.Part_status != '0' && partName == name {
+			return fmt.Errorf("error: ya existe una partición con el nombre '%s' en el disco", name)
 		}
-	}
-
-	if partType == "L" {
-		return fmt.Errorf("por ahora estamos manejando particiones primarias y extendidas. Lógicas se implementarán en la sección de EBR")
 	}
 
 	
-	if countParticiones >= 4 {
-		return fmt.Errorf("error: ya se alcanzó el límite máximo de 4 particiones en el disco")
-	}
-
-	
-	if partType == "E" && hasExtended {
-		return fmt.Errorf("error: ya existe una partición extendida en el disco. Solo se permite una")
-	}
-
-	// Detección de fragmentos/gaps libres
-	var activas []estructuras.Partition
-	for _, p := range mbr.Mbr_partitions {
-		if p.Part_status != '0' {
-			activas = append(activas, p)
-		}
-	}
-	sort.Slice(activas, func(i, j int) bool {
-		return activas[i].Part_start < activas[j].Part_start
-	})
-
-	// Identificar todos los Gaps (espacios libres) en el disco
-	var gaps []Gap
-	currentStart := mbrSize 
-
-	for _, p := range activas {
-		if p.Part_start > currentStart {
-			gaps = append(gaps, Gap{
-				Start: currentStart,
-				End:   p.Part_start,
-				Size:  p.Part_start - currentStart,
-			})
-		}
-		currentStart = p.Part_start + p.Part_s
-	}
-
-	if mbr.Mbr_tamano > currentStart {
-		gaps = append(gaps, Gap{
-			Start: currentStart,
-			End:   mbr.Mbr_tamano,
-			Size:  mbr.Mbr_tamano - currentStart,
-		})
-	}
-
-	// Filtrar gasps donde si cabe 
-	var gapsValidos []Gap
-	for _, g := range gaps {
-		if g.Size >= sizeInBytes {
-			gapsValidos = append(gapsValidos)
-			gapsValidos = append(gapsValidos, g)
-		}
-	}
-
-	if len(gapsValidos) == 0 {
-		return fmt.Errorf("error: no hay suficiente espacio contiguo en el disco para una partición de %d bytes", sizeInBytes)
-	}
-
-	// Seleccionar el gap adecuado según el tipo de ajuste 
-	var gapSeleccionado Gap
-	switch fit {
-	case "FF":  
-		gapSeleccionado = gapsValidos[0]
-
-	case "BF":  
-		gapSeleccionado = gapsValidos[0]
-		for _, g := range gapsValidos {
-			if g.Size < gapSeleccionado.Size {
-				gapSeleccionado = g
-			}
-		}
-
-	case "WF":  
-		gapSeleccionado = gapsValidos[0]
-		for _, g := range gapsValidos {
-			if g.Size > gapSeleccionado.Size {
-				gapSeleccionado = g
-			}
-		}
-	}
-
-	// Buscar un slot vacío en el arreglo del MBR para guardar los datos 
-	slotIndex := -1
-	for i, p := range mbr.Mbr_partitions {
-		if p.Part_status == '0' {
-			slotIndex = i
+	tieneExtendida := false
+	var indexExtendida int = -1
+	for i, part := range mbr.Mbr_partitions {
+		if part.Part_status != '0' && (part.Part_type == 'E' || part.Part_type == 'e') {
+			tieneExtendida = true
+			indexExtendida = i
 			break
 		}
 	}
 
-	// COnfiguracion 
-	mbr.Mbr_partitions[slotIndex].Part_status = '1'  
-	mbr.Mbr_partitions[slotIndex].Part_type = partType[0]
-	mbr.Mbr_partitions[slotIndex].Part_fit = fit[0]
-	if fit == "BF" {
-		mbr.Mbr_partitions[slotIndex].Part_fit = 'B'
-	} else if fit == "WF" {
-		mbr.Mbr_partitions[slotIndex].Part_fit = 'W'
-	} else {
-		mbr.Mbr_partitions[slotIndex].Part_fit = 'F'
+	// CASO A: CREACIÓN DE PARTICIONES LÓGICAS (TYPE = L)
+	if partitionType == "L" {
+		if !tieneExtendida {
+			return fmt.Errorf("error: no se puede crear una partición lógica porque no existe una partición extendida en el disco")
+		}
+
+		partExt := mbr.Mbr_partitions[indexExtendida]
+		
+		
+		posActualEBR := partExt.Part_start
+		var ebrActual estructuras.EBR
+		var posUltimoEBR int32 = -1
+
+		for posActualEBR != -1 {
+			file.Seek(int64(posActualEBR), 0)
+			binary.Read(file, binary.BigEndian, &ebrActual)
+
+			ebrName := strings.TrimRight(string(ebrActual.Part_name[:]), "\x00")
+			if ebrActual.Part_status != '0' && ebrName == name {
+				return fmt.Errorf("Error: el nombre '%s' ya está siendo usado por otra partición lógica", name)
+			}
+
+			posUltimoEBR = posActualEBR
+			posActualEBR = ebrActual.Part_next
+		}
+
+		
+		file.Seek(int64(posUltimoEBR), 0)
+		binary.Read(file, binary.BigEndian, &ebrActual)
+
+		var nuevoStart int32
+		if ebrActual.Part_status == '0' {
+			
+			nuevoStart = posUltimoEBR
+		} else {
+			
+			nuevoStart = ebrActual.Part_start + ebrActual.Part_s
+		}
+
+		
+		if nuevoStart+sizeInBytes > partExt.Part_start+partExt.Part_s {
+			return fmt.Errorf("Error: espacio insuficiente dentro de la partición extendida para alojar esta partición lógica")
+		}
+
+		// Configurar el nuevo EBR
+		var nuevoEBR estructuras.EBR
+		nuevoEBR.Part_status = '1' // Ocupado
+		nuevoEBR.Part_fit = fit[0]
+		nuevoEBR.Part_start = nuevoStart + int32(binary.Size(estructuras.EBR{})) 
+		nuevoEBR.Part_s = sizeInBytes
+		nuevoEBR.Part_next = -1
+		copy(nuevoEBR.Part_name[:], []byte(name))
+
+		if ebrActual.Part_status == '0' {
+			
+			file.Seek(int64(posUltimoEBR), 0)
+			binary.Write(file, binary.BigEndian, nuevoEBR)
+		} else {
+			
+			ebrActual.Part_next = nuevoStart
+			file.Seek(int64(posUltimoEBR), 0)
+			binary.Write(file, binary.BigEndian, ebrActual)
+
+			file.Seek(int64(nuevoStart), 0)
+			binary.Write(file, binary.BigEndian, nuevoEBR)
+		}
+
+		fmt.Printf("¡Partición lógica '%s' creada con éxito dentro de la extendida!\n", name)
+		return nil
 	}
-	mbr.Mbr_partitions[slotIndex].Part_start = gapSeleccionado.Start
-	mbr.Mbr_partitions[slotIndex].Part_s = sizeInBytes
-	mbr.Mbr_partitions[slotIndex].Part_name = nameBytes
-	mbr.Mbr_partitions[slotIndex].Part_correlative = int32(slotIndex + 1)
-	copy(mbr.Mbr_partitions[slotIndex].Part_id[:], []byte("0000"))
 
 	
-	if partType == "E" {
+	// CASO B: CREACIÓN DE PARTICIONES PRIMARIAS (P) O EXTENDIDAS (E)
+	if partitionType == "E" && tieneExtendida {
+		return fmt.Errorf("error: el disco ya posee una partición extendida, no se permite crear otra")
+	}
+
+	
+	ranuraLibre := -1
+	var startByte int32 = int32(binary.Size(estructuras.MBR{}))
+
+	for i, part := range mbr.Mbr_partitions {
+		if part.Part_status == '0' {
+			ranuraLibre = i
+			break
+		} else {
+			startByte = part.Part_start + part.Part_s
+		}
+	}
+
+	if ranuraLibre == -1 {
+		return fmt.Errorf("error: el disco ya tiene ocupadas sus 4 particiones primarias/extendidas máximas")
+	}
+
+	if startByte+sizeInBytes > mbr.Mbr_tamano {
+		return fmt.Errorf("error: no hay suficiente espacio contiguo libre al final del disco para esta partición")
+	}
+
+	
+	mbr.Mbr_partitions[ranuraLibre].Part_status = '1'
+	mbr.Mbr_partitions[ranuraLibre].Part_type = partitionType[0]
+	mbr.Mbr_partitions[ranuraLibre].Part_fit = fit[0]
+	mbr.Mbr_partitions[ranuraLibre].Part_start = startByte
+	mbr.Mbr_partitions[ranuraLibre].Part_s = sizeInBytes
+	copy(mbr.Mbr_partitions[ranuraLibre].Part_name[:], []byte(name))
+
+	
+	if partitionType == "E" {
 		var ebrInicial estructuras.EBR
-		ebrInicial.Part_mount = '0'
-		ebrInicial.Part_fit = 'W'  
-		ebrInicial.Part_start = gapSeleccionado.Start
-		ebrInicial.Part_s = 0
+		ebrInicial.Part_status = '0' 
 		ebrInicial.Part_next = -1
-		copy(ebrInicial.Part_name[:], []byte("EMPTY_EBR"))
+		ebrInicial.Part_start = startByte
+		ebrInicial.Part_s = 0
 
-		file.Seek(int64(gapSeleccionado.Start), 0)
-		var ebrBuf bytes.Buffer
-		binary.Write(&ebrBuf, binary.BigEndian, ebrInicial)
-		file.Write(ebrBuf.Bytes())
+		file.Seek(int64(startByte), 0)
+		binary.Write(file, binary.BigEndian, ebrInicial)
 	}
 
-	// Escribir de vuelta el MBR modificado al inicio del archivo 
+	
 	file.Seek(0, 0)
-	var outBuf bytes.Buffer
-	if err := binary.Write(&outBuf, binary.BigEndian, mbr); err != nil {
-		return fmt.Errorf("error al serializar el MBR actualizado: %v", err)
-	}
+	binary.Write(file, binary.BigEndian, &mbr)
 
-	if _, err := file.Write(outBuf.Bytes()); err != nil {
-		return fmt.Errorf("error al guardar el MBR en el disco: %v", err)
-	}
-
-	fmt.Printf("¡Partición '%s' (%s) creada con éxito!\nInicio: byte %d | Tamaño: %d bytes | Ajuste: %s\n", 
-		name, partType, gapSeleccionado.Start, sizeInBytes, fit)
+	fmt.Printf("¡Partición %s '%s' creada con éxito de %d bytes!\n", partitionType, name, sizeInBytes)
 	return nil
 }
 
@@ -379,4 +324,29 @@ func GetMount(id string) (ParticionMontada, error) {
 		}
 	}
 	return ParticionMontada{}, fmt.Errorf("error: no hay ninguna partición montada con el ID '%s'", id)
+}
+
+func Unmount(id string) {
+	
+	if id == "" {
+		fmt.Println("error: El parámetro -id es obligatorio en unmount.")
+		return
+	}
+	
+	encontrado := false
+	for i, part := range ListaMontajes {
+		if part.ID == id {
+			
+			ListaMontajes = append(ListaMontajes[:i], ListaMontajes[i+1:]...)
+			
+			fmt.Printf("¡Partición con ID '%s' desmontada exitosamente!\n", id)
+			encontrado = true
+			break
+		}
+	}
+
+	
+	if !encontrado {
+		fmt.Printf("error: No se encontró ninguna partición montada con el ID '%s'.\n", id)
+	}
 }

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"proyecto1/reportes"  
+	"proyecto1/Backend/estructuras"
 )
 
 // Mkfile es el comando principal encargado de crear archivos en el sistema EXT2
@@ -40,7 +40,7 @@ func Mkfile(path string, r bool, size int32, cont string) error {
 
 	// 4. Leer el Superbloque
 	var sb estructuras.Superblock
-	file.Seek(int64(particionRAM.Start), 0)
+	file.Seek(int64(particionRAM.PartStart), 0)
 	if err := binary.Read(file, binary.BigEndian, &sb); err != nil {
 		return fmt.Errorf("error al leer el superbloque: %v", err)
 	}
@@ -69,7 +69,7 @@ func Mkfile(path string, r bool, size int32, cont string) error {
 	var inodoActual int32 = 0
 
 	for _, nombreCarpeta := range carpetas {
-		siguienteInodo, encontrado := buscarEnCarpeta(file, &sb, inodoActual, nombreCarpeta)
+		siguienteInodo, encontrado := estructuras.BuscarEnCarpeta(file, &sb, inodoActual, nombreCarpeta)
 
 		if encontrado {
 			inodoActual = siguienteInodo
@@ -89,7 +89,7 @@ func Mkfile(path string, r bool, size int32, cont string) error {
 	}
 
 	// 7. Verificar si el archivo ya existe dentro de la carpeta contenedora final
-	_, yaExiste := buscarEnCarpeta(file, &sb, inodoActual, nombreArchivo)
+	_, yaExiste := estructuras.BuscarEnCarpeta(file, &sb, inodoActual, nombreArchivo)
 	if yaExiste {
 		return fmt.Errorf("error: el archivo o directorio '%s' ya existe en esa ubicación", nombreArchivo)
 	}
@@ -115,7 +115,7 @@ func Mkfile(path string, r bool, size int32, cont string) error {
 	}
 
 	// 10. Guardar el estado actualizado del Superbloque
-	file.Seek(int64(particionRAM.Start), 0)
+	file.Seek(int64(particionRAM.PartStart), 0)
 	binary.Write(file, binary.BigEndian, sb)
 
 	fmt.Printf("¡Archivo '%s' creado con éxito en la ruta '%s'!\n Tamaño: %d bytes.\n", nombreArchivo, path, len(contenidoFinal))
@@ -225,7 +225,7 @@ func crearArchivoFisico(file *os.File, sb *estructuras.Superblock, inodoPadre in
 
 	// 6. Construir y escribir el Inodo del Archivo
 	var nuevoArchivoInode estructuras.Inode
-	nuevoArchivoInode.I_uid = LoggedUser.IDUsuario
+	nuevoArchivoInode.I_uid = LoggedUser.Uid
 	nuevoArchivoInode.I_gid = 1
 	nuevoArchivoInode.I_s = sizeContenido
 	nuevoArchivoInode.I_ctime = time.Now().Unix()
@@ -251,14 +251,14 @@ func crearArchivoFisico(file *os.File, sb *estructuras.Superblock, inodoPadre in
 	for idx, blkNum := range bloquesAsignados {
 		var fileBlock estructuras.FileBlock
 
-		startByteContenido := idx * 64
-		endByteContenido := startByteContenido + 64
-		if endByteContenido > sizeContenido {
-			endByteContenido = sizeContenido
+		start := int(idx) * 64
+		end := start + 64
+		if int32(end) > sizeContenido {
+			end = int(sizeContenido)
 		}
 
 		// Copiar el fragmento correspondiente de bytes al bloque
-		fragmento := contenido[startByteContenido:endByteContenido]
+		fragmento := contenido[start:end]
 		copy(fileBlock.B_content[:], fragmento)
 
 		// Guardar físicamente el bloque de archivo
